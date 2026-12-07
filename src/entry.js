@@ -54,7 +54,7 @@ function chatSelection() {
   const native = region.closest('[data-btw-native-card]');
   if (native && !native.closest('.dsh-btw-page[data-btw-top]:not([data-btw-leaving])')) return null;
   const turn = row.getAttribute('data-chat-turn');
-  const quote = selection.toString().trim().slice(0, EXPLORE_QUOTE_LIMIT);
+  const quote = selectionQuote(selection);
   if (!quote || turn === null || !/^\d+$/.test(turn) || !Number.isSafeInteger(Number(turn))) return null;
   return { source: { role: row.dataset.chatFlowKind === 'user' ? 'user' : 'assistant', turn: Number(turn) }, row, region, native, quote };
 }
