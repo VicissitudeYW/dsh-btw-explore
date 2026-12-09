@@ -85,6 +85,13 @@
   overflow-wrap: anywhere;
 }
 
+.dsh-btw-quote-math {
+  width: 100%;
+  max-height: min(360px, 42dvh);
+  overflow: auto;
+  white-space: normal;
+}
+
 .dsh-btw-quote-details {
   width: 100%;
   min-width: 0;

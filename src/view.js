@@ -66,10 +66,6 @@ function selectionQuote(selection, limit = EXPLORE_QUOTE_LIMIT) {
   return serialize(root).trim().slice(0, limit);
 }
 
-function normalizeInlineMath(text) {
-  return text.replace(/\$\$\s*([\s\S]*?)\s*\$\$/gu, (_, formula) => `$${formula.trim()}$`);
-}
-
 function renderQuote(text, Markdown) {
   return Markdown && EXPLORE_MATH_MARKUP.test(text)
     ? h(Markdown, { text, labels: {}, streaming: false, variant: 'body' }) : text;
@@ -637,10 +633,12 @@ function ExploreView({ sessionId, initialDraft = null, initialCardId, onBindCard
   const sourceTurnId = composer ? composer.anchorTurnId : card?.source?.turnId || card?.anchorTurnId;
   const quoteHeading = isPage && source?.quote;
   const quoteChars = quoteHeading ? Array.from(quoteHeading.replace(/\s+/gu, ' ').trim()) : [];
-  const expandQuote = quoteChars.length > 40 || quoteHeading && /[\r\n]/u.test(quoteHeading);
-  const titleText = quoteHeading && EXPLORE_MATH_MARKUP.test(quoteHeading) ? normalizeInlineMath(quoteHeading).replace(/\s+/gu, ' ').trim()
+  const mathQuote = Boolean(quoteHeading && EXPLORE_MATH_MARKUP.test(quoteHeading));
+  const expandQuote = !mathQuote && (quoteChars.length > 40 || quoteHeading && /[\r\n]/u.test(quoteHeading));
+  const titleText = mathQuote ? quoteHeading
     : quoteChars.length > 40 ? `${quoteChars.slice(0, 40).join('')}…` : expandQuote ? quoteChars.join('') : quoteHeading;
-  const quoteTitle = quoteHeading && h('div', { id: pageTitleId, role: 'heading', 'aria-level': 1, className: 'dsh-btw-quote-title' },
+  const quoteTitle = quoteHeading && h('div', { id: pageTitleId, role: 'heading', 'aria-level': 1,
+    className: `dsh-btw-quote-title${mathQuote ? ' dsh-btw-quote-math' : ''}` },
     renderQuote(titleText, Markdown));
   const removeAction = !composer && card?.saved && exploreChromeButton(card.nativeSessionId ? '移除' : '删除', 'remove', {
     disabled: blocked || card.status === 'running',
