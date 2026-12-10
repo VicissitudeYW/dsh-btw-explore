@@ -23,6 +23,14 @@ function exploreSidebarProjection(list, workspaces, owned, view) {
   return { sessions, hideUngrouped: !ordinaryUngrouped && sessions.length > 0 };
 }
 
+function exploreSidebarOwnershipSignature(list) {
+  return JSON.stringify([...list.ids].sort().map((id) => {
+    const session = list.byId[id];
+    return [id, session?.status ?? null, session?.blank ?? false,
+      session?.origin ?? null, session?.retainedBy?.mainView ?? 0];
+  }));
+}
+
 function markExploreSidebarRows(tree, projection) {
   const keys = new Set(projection.sessions.map(({ id }) => `session:${id}`));
   const marked = new Set();
@@ -56,8 +64,8 @@ function useExploreSidebarSnapshot(source) {
   return React.useSyncExternalStore(subscribe, snapshot);
 }
 
-function useExploreSidebarOwnership(ids) {
-  const signature = JSON.stringify([...ids].sort());
+function useExploreSidebarOwnership(list) {
+  const signature = exploreSidebarOwnershipSignature(list);
   const [owned, setOwned] = React.useState(null);
   React.useEffect(() => {
     let live = true;
@@ -97,7 +105,7 @@ function useExploreSidebarOwnership(ids) {
 function ExploreSidebarSection({ sessionList, workspaceList, openSession, FolderIcon, ChevronIcon }) {
   const list = useExploreSidebarSnapshot(sessionList);
   const workspaces = useExploreSidebarSnapshot(workspaceList);
-  const owned = useExploreSidebarOwnership(list.ids);
+  const owned = useExploreSidebarOwnership(list);
   const [tree, setTree] = React.useState(null);
   const [viewKey, setViewKey] = React.useState('');
   const [expanded, setExpanded] = React.useState(false);
