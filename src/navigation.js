@@ -1,10 +1,10 @@
-const EXPLORE_NODE_STEP = 38;
-const EXPLORE_LAYER_STEP = 72;
+const EXPLORE_NODE_STEP = 64;
+const EXPLORE_LAYER_STEP = 76;
 const EXPLORE_MAP_PADDING = 24;
 const EXPLORE_DOT_RADIUS = 9;
 const EXPLORE_HOME_RADIUS = 11;
-const EXPLORE_MAP_X_MARGIN = 18 + 10; // Node hit radius plus the horizontal fade.
-const EXPLORE_MAP_Y_MARGIN = 18 + 20;
+const EXPLORE_MAP_X_MARGIN = 22 + 10; // Hit radius plus the horizontal fade.
+const EXPLORE_MAP_Y_MARGIN = 22 + 20;
 
 function exploreNodeLayout(cards) {
   const byId = new Map(cards.map((card) => [card.id, card]));
@@ -58,15 +58,16 @@ function exploreNodeLayout(cards) {
   return { nodes, byId, width, height, fitWidth };
 }
 
+function exploreLayerRoute(node, lane = (node.parent.y + node.y) / 2) {
+  const source = node.parent;
+  const radius = source.card ? EXPLORE_DOT_RADIUS : EXPLORE_HOME_RADIUS;
+  return `M ${source.x} ${source.y + radius} V ${lane} H ${node.x} V ${node.y - EXPLORE_DOT_RADIUS}`;
+}
+
 function exploreEdge(node) {
   const source = node.parent;
   const radius = source.card ? EXPLORE_DOT_RADIUS : EXPLORE_HOME_RADIUS;
-  if (node.depth !== source.depth) {
-    const fromY = source.y + radius;
-    const toY = node.y - EXPLORE_DOT_RADIUS;
-    const middle = (fromY + toY) / 2;
-    return `M ${source.x} ${fromY} C ${source.x} ${middle} ${node.x} ${middle} ${node.x} ${toY}`;
-  }
+  if (node.depth !== source.depth) return exploreLayerRoute(node);
   const direction = Math.sign(node.x - source.x);
   const fromX = source.x + direction * radius;
   const toX = node.x - direction * EXPLORE_DOT_RADIUS;
@@ -357,6 +358,13 @@ function ExploreNavigation({ graph, activeId, onNavigate, returnLabel, chatRegio
   const activePath = new Set();
   for (let node = currentNode; node && !activePath.has(node); node = node.parent) activePath.add(node);
   const connected = nodes.filter((node) => node.parent);
+  const branchEdges = connected.filter((node) => node.depth === node.parent.depth);
+  const childGroups = new Map();
+  for (const node of connected) {
+    if (node.depth === node.parent.depth) continue;
+    if (!childGroups.has(node.parent)) childGroups.set(node.parent, []);
+    childGroups.get(node.parent).push(node);
+  }
   const hintNode = nodes.find((node) => keyFor(node) === hintKey);
   const hintX = hintNode ? hintNode.x + view.padX - view.left : 0;
   const hintY = hintNode ? hintNode.y + view.padY - view.top : 0;
@@ -432,9 +440,29 @@ function ExploreNavigation({ graph, activeId, onNavigate, returnLabel, chatRegio
       h('div', { className: 'dsh-btw-map-stage', ref: stage, style: { width } },
         h('div', { className: 'dsh-btw-map-graph', style: { width, height } },
           h('svg', { className: 'dsh-btw-map-lines', width, height, viewBox: `0 0 ${width} ${height}`, 'aria-hidden': true },
-            connected.map((node) => h('path', { key: node.card.id, d: exploreEdge(node),
-              'data-btw-node-key': keyFor(node), 'data-btw-relation': node.card.relation,
-              'data-btw-on-path': activePath.has(node) || undefined, 'data-btw-preview-path': previewPath.has(node) || undefined })),
+            [...childGroups].flatMap(([parent, children]) => {
+              const lane = (parent.y + children[0].y) / 2;
+              const radius = parent.card ? EXPLORE_DOT_RADIUS : EXPLORE_HOME_RADIUS;
+              const minX = Math.min(...children.map((node) => node.x));
+              const maxX = Math.max(...children.map((node) => node.x));
+              return [
+                h('path', { key: `${keyFor(parent)}-trunk`, d: `M ${parent.x} ${parent.y + radius} V ${lane}`,
+                  'data-btw-relation': 'main' }),
+                children.length > 1 && h('path', { key: `${keyFor(parent)}-rail`, d: `M ${minX} ${lane} H ${maxX}`,
+                  'data-btw-relation': 'main' }),
+                ...children.map((node) => h('path', { key: `${keyFor(node)}-drop`, d: `M ${node.x} ${lane} V ${node.y - EXPLORE_DOT_RADIUS}`,
+                  'data-btw-node-key': keyFor(node), 'data-btw-relation': node.card.relation })),
+              ].filter(Boolean);
+            }),
+            branchEdges.map((node) => h('path', { key: node.card.id, d: exploreEdge(node),
+              'data-btw-node-key': keyFor(node), 'data-btw-relation': node.card.relation })),
+            connected.filter((node) => activePath.has(node) || previewPath.has(node)).map((node) => h('path', {
+              key: `${keyFor(node)}-route`, d: node.depth !== node.parent.depth
+                ? exploreLayerRoute(node, (node.parent.y + node.y) / 2) : exploreEdge(node), 'data-btw-node-key': keyFor(node),
+              'data-btw-relation': node.card.relation,
+              'data-btw-on-path': activePath.has(node) || undefined,
+              'data-btw-preview-path': previewPath.has(node) || undefined,
+            })),
           ),
           currentNode && h('span', { className: 'dsh-btw-map-current', 'aria-hidden': true,
             style: { transform: `translate(${currentNode.x}px, ${currentNode.y}px)` } }),
@@ -460,7 +488,8 @@ function ExploreNavigation({ graph, activeId, onNavigate, returnLabel, chatRegio
                 event.currentTarget.focus({ preventScroll: true });
                 onNavigate(exploreTrail(node.card, byId), event.currentTarget);
               },
-            }, h('span', { className: 'dsh-btw-map-halo', 'aria-hidden': true }),
+            }, h('span', { className: 'dsh-btw-map-caption', 'aria-hidden': true }, name),
+            h('span', { className: 'dsh-btw-map-halo', 'aria-hidden': true }),
             h('span', { className: 'dsh-btw-map-dot', 'aria-hidden': true },
               !node.card && h('svg', { viewBox: '0 0 16 16', width: 12, height: 12, fill: 'none', focusable: false },
                 h('path', { d: 'M3 3.5h10v7H7l-3.5 2v-2H3z', stroke: 'currentColor', strokeWidth: 1.4, strokeLinejoin: 'round' }))));
