@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { Script } from 'node:vm';
+import { legacyQuoteSpans, quoteExcerpt } from '../lib/quote.js';
 
 const root = new URL('../', import.meta.url);
 const read = (file) => readFileSync(new URL(file, root), 'utf8');
@@ -10,6 +11,9 @@ const output = `window.__ModuleLoader__.load({
     const React = require('react');
     const h = React.createElement;
     const EXPLORE_CSS = ${JSON.stringify(['src/explore.css', 'src/chrome.css', 'src/navigation.css', 'src/motion.css', 'src/whiteboard.css', 'src/sidebar.css'].map(read).join('\n'))};
+    ${legacyQuoteSpans}
+    ${quoteExcerpt}
+    ${read('src/quote.js')}
     ${read('src/view.js')}
     ${read('src/navigation.js')}
     ${read('src/drag.js')}

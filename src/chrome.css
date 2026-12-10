@@ -85,11 +85,29 @@
   overflow-wrap: anywhere;
 }
 
-.dsh-btw-quote-math {
+.dsh-btw-quote-rich {
   width: 100%;
   max-height: min(360px, 42dvh);
   overflow: auto;
+}
+
+.dsh-btw-quote-display { white-space: normal; }
+.dsh-btw-quote-gap { white-space: normal; }
+.dsh-btw-quote-display :where(p) { margin-block: 0; }
+.dsh-btw-quote-math, .dsh-btw-quote-math :where(div, p) {
+  display: inline;
+  margin: 0;
   white-space: normal;
+}
+.dsh-btw-quote-code {
+  font-family: var(--dsw-font-family-mono, ui-monospace, monospace);
+  font-size: .9em;
+}
+.dsh-btw-quote-pre {
+  margin: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+  tab-size: 4;
 }
 
 .dsh-btw-quote-details {

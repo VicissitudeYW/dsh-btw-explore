@@ -260,12 +260,12 @@ function ExploreWhiteboard({ sessionId, cards = EXPLORE_EMPTY_CARDS, previews, M
           style: position(layout.home), onClick: onReturnChat, title: '返回主聊天' }, exploreBoardIcon('chat'), '主聊天'),
         layout.nodes.map((node) => {
           const { card } = node;
-          const quote = card.source?.quote?.trim();
+          const quote = card.source?.quote;
           const title = (quote || '未引用原文').replace(/\s+/g, ' ');
           const preview = Object.hasOwn(previews ?? {}, card.id) ? previews[card.id]?.trim() : '';
           return h('div', { key: card.id, className: 'dsh-btw-board-card', style: position(node) },
-            h('span', { className: 'dsh-btw-board-card-head', 'aria-hidden': true },
-              h('span', { className: 'dsh-btw-board-quote' }, title), exploreBoardIcon('open')),
+            h('div', { className: 'dsh-btw-board-card-head', 'aria-hidden': true, inert: true },
+              h('div', { className: 'dsh-btw-board-quote' }, quote ? renderQuote(quote, Markdown, card.source.quoteSpans) : title), exploreBoardIcon('open')),
             h(ExploreBoardPreview, { Markdown, preview, running: card.status === 'running' }),
             h('button', { type: 'button', className: 'dsh-btw-board-open',
               title: title.length > 180 ? `${title.slice(0, 180)}…` : title, 'aria-label': title,

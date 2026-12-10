@@ -130,6 +130,8 @@
   min-width: 0;
   overflow: hidden;
   overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  max-height: 3.5em;
   -webkit-line-clamp: 2;
 }
 .dsh-btw-board-quote { font-size: 14px; font-weight: 650; line-height: 20px; }

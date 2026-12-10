@@ -42,33 +42,31 @@ async function explorerRequest(sessionId, options = {}) {
 function chatSelection() {
   const selection = document.getSelection();
   if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return null;
-  const element = (node) => node?.nodeType === 1 ? node : node?.parentElement;
-  const start = element(selection.anchorNode);
-  const end = element(selection.focusNode);
+  const start = quoteEndpoint(selection.anchorNode);
+  const end = quoteEndpoint(selection.focusNode);
   const rowSelector = '[data-chat-flow-kind="assistant-step"], [data-chat-flow-kind="assistant"], [data-chat-flow-kind="user"]';
-  const skipped = 'input, textarea, button, [contenteditable="true"], [inert], [aria-hidden="true"]';
   const row = start?.closest(rowSelector);
-  if (!row || end?.closest(rowSelector) !== row || start.closest(skipped) || end.closest(skipped)) return null;
+  if (!row || end?.closest(rowSelector) !== row) return null;
   const region = row.closest('[data-conversation-session]');
   if (!region) return null;
   const native = region.closest('[data-btw-native-card]');
   if (native && !native.closest('.dsh-btw-page[data-btw-top]:not([data-btw-leaving])')) return null;
   const turn = row.getAttribute('data-chat-turn');
-  const quote = selectionQuote(selection);
-  if (!quote || turn === null || !/^\d+$/.test(turn) || !Number.isSafeInteger(Number(turn))) return null;
-  return { source: { role: row.dataset.chatFlowKind === 'user' ? 'user' : 'assistant', turn: Number(turn) }, row, region, native, quote };
+  const excerpt = selectionQuote(selection);
+  if (!excerpt || turn === null || !/^\d+$/.test(turn) || !Number.isSafeInteger(Number(turn))) return null;
+  return { source: { role: row.dataset.chatFlowKind === 'user' ? 'user' : 'assistant', turn: Number(turn) }, row, region, native, ...excerpt };
 }
 
-function openChatSelection({ source, row, region, native, quote }, action) {
+function openChatSelection({ source, row, region, native, quote, quoteSpans }, action) {
   const relation = action === 'branch' ? 'branch' : 'child';
   const explain = action === 'explain';
   if (native) {
     const parentId = native.dataset.btwNativeCard;
     openExplorerPage(native.dataset.btwRootSession, {
-      key: `${relation}:${parentId}:${source.turn}`, relation, parentId, source, quote, explain,
+      key: `${relation}:${parentId}:${source.turn}`, relation, parentId, source, quote, quoteSpans, explain,
     }, row);
   } else {
-    openExplorerPage(region.dataset.conversationSession, { ...exploreRootDraft({ source, quote }), explain }, row, 'chat');
+    openExplorerPage(region.dataset.conversationSession, { ...exploreRootDraft({ source, quote, quoteSpans }), explain }, row, 'chat');
   }
 }
 
@@ -80,6 +78,9 @@ try { explorerPortal = require('react-dom').createPortal; } catch {}
 class ExploreMarkdownBoundary extends React.Component {
   constructor(props) { super(props); this.state = { failed: false }; }
   static getDerivedStateFromError() { return { failed: true }; }
+  componentDidUpdate(previous) {
+    if (this.state.failed && previous.text !== this.props.text) this.setState({ failed: false });
+  }
   render() {
     return this.state.failed ? h('div', { style: { whiteSpace: 'pre-wrap' } }, this.props.text) : this.props.children;
   }
@@ -220,10 +221,10 @@ function ExplorerHost({ sessionId, renderFactorySlot }) {
   );
 }
 
-function AskSelection({ sessionId, useSession, readText, dismiss, clearSelection }) {
+function AskSelection({ sessionId, useSession, dismiss, clearSelection }) {
   const resolvedSessionId = typeof useSession === 'function' ? useSession((session) => session.sessionId) : sessionId;
   const selected = chatSelection();
-  if (!selected || selected.region.dataset.conversationSession !== resolvedSessionId || !readText?.()?.trim()) return null;
+  if (!selected || selected.region.dataset.conversationSession !== resolvedSessionId) return null;
   return h('span', { className: 'dsh-btw-selection-actions', 'data-dsh-btw-selection': 'native' },
     exploreSelectionActions(Boolean(selected.native)).map(([action, label]) => h('button', { key: action, type: 'button',
       className: 'dsh-btw-selection-button', 'aria-haspopup': 'dialog', onPointerDown: (event) => event.preventDefault(), onClick: () => {
@@ -264,7 +265,7 @@ return {
     ctx.effect(() => conversationService.interactions.register({
       id: EXPLORE_VIEW,
       onInteraction(request) {
-        if (!request.hasSelection || !request.readText()?.trim() || !chatSelection()) return;
+        if (!request.hasSelection || !chatSelection()) return;
         if (request.trigger === 'selection' && conversationService.interactions.getSnapshot?.().includes('quote')) return;
         request.open();
       },

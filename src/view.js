@@ -1,5 +1,4 @@
 const EXPLORE_QUESTION_LIMIT = 8000;
-const EXPLORE_QUOTE_LIMIT = 4000;
 const EXPLORE_EXPLANATION_QUESTION = '请结合原对话，用两三句话解释我选中的内容。只解释文字，不调用工具。';
 const EXPLORE_EMPTY_CARDS = [];
 const exploreChangeListeners = new Map();
@@ -8,68 +7,6 @@ const EXPLORE_TURN_ERRORS = {
   cancelled: '已停止生成。',
   interrupted: '生成已中断，可以重试本轮。',
 };
-
-const EXPLORE_FORMULA_SELECTOR = '.katex-display, .katex, mjx-container, math, [data-math], [data-latex], [data-tex]';
-const EXPLORE_MATH_MARKUP = /(?:\$\$[\s\S]+?\$\$|\$(?!\$)[^$\n]+?\$(?!\$))/u;
-
-function formulaSource(element) {
-  const annotation = element.querySelector?.('annotation[encoding="application/x-tex"], annotation[encoding="application/x-latex"], annotation');
-  const sourceElement = element.querySelector?.('[data-math], [data-latex], [data-tex], math[alttext], math[aria-label]');
-  for (const value of [annotation?.textContent, element.getAttribute?.('data-math'), element.getAttribute?.('data-latex'),
-    element.getAttribute?.('data-tex'), element.getAttribute?.('alttext'), element.getAttribute?.('aria-label'),
-    sourceElement?.getAttribute?.('data-math'), sourceElement?.getAttribute?.('data-latex'), sourceElement?.getAttribute?.('data-tex'),
-    sourceElement?.getAttribute?.('alttext'), sourceElement?.getAttribute?.('aria-label')]) {
-    if (typeof value === 'string' && value.trim()) return value.trim();
-  }
-  return '';
-}
-
-function isFormulaElement(element) {
-  return element?.matches?.(EXPLORE_FORMULA_SELECTOR) === true;
-}
-
-function isDisplayFormula(element) {
-  return element?.matches?.('.katex-display, mjx-container[display="true"], math[display="block"], [data-display-mode="display"]') === true
-    || Boolean(element?.closest?.('.katex-display, mjx-container[display="true"], math[display="block"], [data-display-mode="display"]'));
-}
-
-function selectionQuote(selection, limit = EXPLORE_QUOTE_LIMIT) {
-  if (!selection || selection.isCollapsed || selection.rangeCount !== 1) return '';
-  const range = selection.getRangeAt(0);
-  let root = range.commonAncestorContainer;
-  const rootElement = root.nodeType === 1 ? root : root.parentElement;
-  const formulaRoot = rootElement?.closest?.(EXPLORE_FORMULA_SELECTOR);
-  if (formulaRoot) root = formulaRoot;
-  const intersects = (node) => {
-    try { return range.intersectsNode(node); } catch { return false; }
-  };
-  const serialize = (node) => {
-    if (node.nodeType === 3) {
-      let start = 0;
-      let end = node.nodeValue.length;
-      if (node === range.startContainer) start = range.startOffset;
-      if (node === range.endContainer) end = range.endOffset;
-      return node.nodeValue.slice(Math.min(start, end), Math.max(start, end));
-    }
-    if (node.nodeType !== 1) {
-      return [...(node.childNodes ?? [])].filter(intersects).map(serialize).join('');
-    }
-    const element = node.nodeType === 1 ? node : null;
-    if (element && isFormulaElement(element)) {
-      const tex = formulaSource(element);
-      if (!tex) return '';
-      return isDisplayFormula(element) ? `\n\n$$\n${tex}\n$$\n\n` : `$${tex}$`;
-    }
-    if (element?.matches?.('annotation, .katex-html, .katex-mathml, mjx-assistive-mml, script[type="math/tex"]')) return '';
-    return [...(node.childNodes ?? [])].filter(intersects).map(serialize).join('');
-  };
-  return serialize(root).trim().slice(0, limit);
-}
-
-function renderQuote(text, Markdown) {
-  return Markdown && EXPLORE_MATH_MARKUP.test(text)
-    ? h(Markdown, { text, labels: {}, streaming: false, variant: 'body' }) : text;
-}
 
 function exploreTitle(card) {
   const title = card?.title?.trim();
@@ -102,8 +39,9 @@ function explorePreferences(sessionId) {
 }
 
 function exploreRootDraft(entry) {
-  const quote = (entry?.quote || '').trim().slice(0, EXPLORE_QUOTE_LIMIT);
-  return { key: 'root', relation: 'root', source: entry?.source, quote, preview: Boolean(quote) };
+  const text = entry?.quote ?? '';
+  const excerpt = quoteExcerpt(entry?.quoteSpans ? text : text.trim(), entry?.quoteSpans, EXPLORE_QUOTE_LIMIT);
+  return { key: 'root', relation: 'root', source: entry?.source, ...excerpt, preview: Boolean(excerpt.quote) };
 }
 
 function exploreSelectionActions(includeBranch, includeExplain = true) {
@@ -332,21 +270,17 @@ function ExploreView({ sessionId, initialDraft = null, initialCardId, onBindCard
     const onSelection = () => {
       const selection = window.getSelection();
       const scope = bodyRef.current;
-      const answerFor = (node) => {
-        const element = node?.nodeType === 1 ? node : node?.parentElement;
-        if (element?.closest('button, [contenteditable="true"], [inert], [aria-hidden="true"]')) return null;
-        return element?.closest('[data-btw-answer]');
-      };
+      const answerFor = (node) => quoteEndpoint(node)?.closest('[data-btw-answer]');
       const start = answerFor(selection?.anchorNode);
       const end = answerFor(selection?.focusNode);
-      const quote = selectionQuote(selection);
+      const excerpt = start && start === end && scope?.contains(start) ? selectionQuote(selection) : null;
       let next = null;
-      if (quote && selection.rangeCount === 1 && start && start === end && scope?.contains(start)) {
+      if (excerpt) {
         const range = selection.getRangeAt(0);
         const rect = range.getClientRects?.()[0] ?? range.getBoundingClientRect?.();
         const answerRect = start.getBoundingClientRect();
         const scrollerRect = scope.getBoundingClientRect();
-        next = { cardId: card.id, turnId: start.dataset.btwAnswer, quote,
+        next = { cardId: card.id, turnId: start.dataset.btwAnswer, ...excerpt,
           x: rect ? (rect.left + rect.right) / 2 - answerRect.left : 0,
           y: rect ? (rect.top - scrollerRect.top >= 38 ? rect.top - 38 : rect.bottom + 8) - answerRect.top : 0 };
       }
@@ -442,11 +376,11 @@ function ExploreView({ sessionId, initialDraft = null, initialCardId, onBindCard
     const draft = currentComposer.current;
     const id = nativeDraftId.current ??= crypto.randomUUID();
     const body = draft ? { cardId: id, relation: draft.relation, source: draft.source,
-      quote: draft.quote, parentId: draft.parentId, anchorTurnId: draft.anchorTurnId } : { cardId: selectedId };
+      quote: draft.quote, quoteSpans: draft.quoteSpans, parentId: draft.parentId, anchorTurnId: draft.anchorTurnId } : { cardId: selectedId };
     void mutate(draft?.explain ? 'explain-native' : 'open-native', body, (result) => selectCard(result.cardId));
   }
 
-  function startFromTurn(action, turn, turnNumber, opener, quote) {
+  function startFromTurn(action, turn, turnNumber, opener, excerpt) {
     if (!card?.saved || turn.status !== 'done') return;
     const relation = action === 'branch' ? 'branch' : 'child';
     openExplorerPage(sessionId, {
@@ -456,9 +390,9 @@ function ExploreView({ sessionId, initialDraft = null, initialCardId, onBindCard
       anchorTurnId: turn.id,
       anchorQuestion: turn.question,
       turnNumber,
-      quote,
+      ...excerpt,
       explain: action === 'explain',
-      preview: relation === 'child' && Boolean(quote),
+      preview: relation === 'child' && Boolean(excerpt?.quote),
     }, opener);
     window.getSelection()?.removeAllRanges();
   }
@@ -477,6 +411,7 @@ function ExploreView({ sessionId, initialDraft = null, initialCardId, onBindCard
       if (parentId) Object.assign(body, { parentId, anchorTurnId });
       if (source) body.source = source;
       if (quote) body.quote = quote;
+      if (composer.quoteSpans) body.quoteSpans = composer.quoteSpans;
       const attempt = reuseAttempt('create', body);
       const submittedComposer = composer;
       mutate('create', attempt, (result) => {
@@ -580,9 +515,10 @@ function ExploreView({ sessionId, initialDraft = null, initialCardId, onBindCard
           : exploreChromeButton('查看来源', 'return', { onClick: () => selectCard(parent.id, turnId) }, 'source-return')),
       ),
       !isPage && excerpt && h('blockquote', { className: 'dsh-btw-quoted' },
-        excerpt.length <= 240 ? renderQuote(excerpt, Markdown) : h('details', null,
+        excerpt.length <= 240 || (source?.quoteSpans ?? legacyQuoteSpans(excerpt)).length
+          ? renderQuote(excerpt, Markdown, source?.quoteSpans) : h('details', null,
           h('summary', null, h('span', { className: 'dsh-btw-quote-preview' }, `${excerpt.slice(0, 160)}…`)),
-          h('div', { className: 'dsh-btw-quoted-full' }, renderQuote(excerpt, Markdown)),
+          h('div', { className: 'dsh-btw-quoted-full' }, excerpt),
         )),
     );
   }
@@ -605,8 +541,9 @@ function ExploreView({ sessionId, initialDraft = null, initialCardId, onBindCard
             onClick: (event) => {
               const answer = event.currentTarget.closest('[data-btw-answer]');
               const range = window.getSelection();
-              if (answer?.contains(range?.anchorNode) && answer.contains(range?.focusNode) && selectionQuote(document.getSelection()) === selected.quote) {
-                startFromTurn(action, turn, index + 1, answer, selected.quote);
+              if (answer?.contains(range?.anchorNode) && answer.contains(range?.focusNode)) {
+                const excerpt = selectionQuote(range);
+                if (excerpt?.quote === selected.quote) startFromTurn(action, turn, index + 1, answer, excerpt);
               }
               setQuoteSelection(null);
             },
@@ -628,18 +565,18 @@ function ExploreView({ sessionId, initialDraft = null, initialCardId, onBindCard
 
   const promptAllowed = !preparingNative && !card?.nativeSessionId && Boolean(composer || (card?.saved && lastTurn?.status === 'done'));
   const title = composer ? '新建探索卡片' : card ? exploreTitle(card) : '探索';
-  const source = composer ? { ...composer.source, quote: composer.quote } : card?.source;
+  const source = composer ? { ...composer.source, quote: composer.quote, quoteSpans: composer.quoteSpans } : card?.source;
   const sourceParentId = composer ? composer.parentId : card?.source?.cardId || card?.parentId;
   const sourceTurnId = composer ? composer.anchorTurnId : card?.source?.turnId || card?.anchorTurnId;
   const quoteHeading = isPage && source?.quote;
   const quoteChars = quoteHeading ? Array.from(quoteHeading.replace(/\s+/gu, ' ').trim()) : [];
-  const mathQuote = Boolean(quoteHeading && EXPLORE_MATH_MARKUP.test(quoteHeading));
-  const expandQuote = !mathQuote && (quoteChars.length > 40 || quoteHeading && /[\r\n]/u.test(quoteHeading));
-  const titleText = mathQuote ? quoteHeading
-    : quoteChars.length > 40 ? `${quoteChars.slice(0, 40).join('')}…` : expandQuote ? quoteChars.join('') : quoteHeading;
+  const spans = quoteHeading ? source.quoteSpans ?? legacyQuoteSpans(quoteHeading) : [];
+  const richQuote = spans.length > 0;
+  const expandQuote = !richQuote && quoteChars.length > 40;
+  const titleText = expandQuote ? `${quoteChars.slice(0, 40).join('')}…` : quoteHeading;
   const quoteTitle = quoteHeading && h('div', { id: pageTitleId, role: 'heading', 'aria-level': 1,
-    className: `dsh-btw-quote-title${mathQuote ? ' dsh-btw-quote-math' : ''}` },
-    renderQuote(titleText, Markdown));
+    className: 'dsh-btw-quote-title' + (richQuote ? ' dsh-btw-quote-rich' : '') },
+    renderQuote(titleText, Markdown, spans));
   const removeAction = !composer && card?.saved && exploreChromeButton(card.nativeSessionId ? '移除' : '删除', 'remove', {
     disabled: blocked || card.status === 'running',
     'aria-label': card.nativeSessionId ? '从树中移除卡片和后代' : '删除卡片和后代',
@@ -709,7 +646,7 @@ function ExploreView({ sessionId, initialDraft = null, initialCardId, onBindCard
             quoteTitle ? expandQuote ? h('details', { className: 'dsh-btw-quote-details' },
               h('summary', { id: pageTitleId, role: 'heading', 'aria-level': 1, className: 'dsh-btw-quote-title', title: '查看完整引用' },
                 h('span', { className: 'dsh-btw-quote-preview' }, titleText)),
-              h('blockquote', { className: 'dsh-btw-quoted-full' }, renderQuote(quoteHeading, Markdown))) : quoteTitle
+              h('blockquote', { className: 'dsh-btw-quoted-full' }, quoteHeading)) : quoteTitle
               : h('h2', { id: pageTitleId, title }, title),
             !isPage && removeAction,
           ),
