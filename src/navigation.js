@@ -1,6 +1,8 @@
 const EXPLORE_NODE_STEP = 38;
 const EXPLORE_LAYER_STEP = 72;
 const EXPLORE_MAP_PADDING = 24;
+const EXPLORE_DOT_RADIUS = 9;
+const EXPLORE_HOME_RADIUS = 11;
 const EXPLORE_MAP_X_MARGIN = 18 + 10; // Node hit radius plus the horizontal fade.
 const EXPLORE_MAP_Y_MARGIN = 18 + 20;
 
@@ -58,20 +60,20 @@ function exploreNodeLayout(cards) {
 
 function exploreEdge(node) {
   const source = node.parent;
-  const radius = source.card ? 12 : 14;
+  const radius = source.card ? EXPLORE_DOT_RADIUS : EXPLORE_HOME_RADIUS;
   if (node.depth !== source.depth) {
     const fromY = source.y + radius;
-    const toY = node.y - 12;
+    const toY = node.y - EXPLORE_DOT_RADIUS;
     const middle = (fromY + toY) / 2;
     return `M ${source.x} ${fromY} C ${source.x} ${middle} ${node.x} ${middle} ${node.x} ${toY}`;
   }
   const direction = Math.sign(node.x - source.x);
   const fromX = source.x + direction * radius;
-  const toX = node.x - direction * 12;
+  const toX = node.x - direction * EXPLORE_DOT_RADIUS;
   const distance = Math.abs(node.x - source.x);
   if (distance > EXPLORE_NODE_STEP) {
     const fromY = source.y - radius;
-    const toY = node.y - 12;
+    const toY = node.y - EXPLORE_DOT_RADIUS;
     const lane = source.y - 28;
     const shoulder = direction * 24;
     return `M ${source.x} ${fromY} C ${source.x} ${lane} ${source.x + shoulder / 2} ${lane} ${source.x + shoulder} ${lane}`
@@ -142,6 +144,13 @@ function ExploreChatNavigation({ sessionId, ownerRef, request, portal }) {
     } }), region);
 }
 
+function canDismissExplorerSurface(event) {
+  // Host menus and attachment previews own Escape while they are open.
+  return event.key === 'Escape' && !event.isComposing && !event.defaultPrevented
+    && !event.target?.closest?.('[role="menu"], [role="listbox"]')
+    && !document.querySelector(':popover-open, dialog[open]');
+}
+
 function ExploreNavigation({ graph, activeId, onNavigate, returnLabel, chatRegion }) {
   const { nodes, byId, width, height, fitWidth } = graph;
   const hasCards = nodes.length > 1;
@@ -153,7 +162,7 @@ function ExploreNavigation({ graph, activeId, onNavigate, returnLabel, chatRegio
   const drag = React.useRef(null);
   const suppressClick = React.useRef(false);
   const updateViewport = React.useRef(null);
-  const [hovered, setHovered] = React.useState(null);
+  const [hintKey, setHintKey] = React.useState(null);
   const [focused, setFocused] = React.useState(null);
   const [tabKey, setTabKey] = React.useState(null);
   const [dragging, setDragging] = React.useState(false);
@@ -186,10 +195,20 @@ function ExploreNavigation({ graph, activeId, onNavigate, returnLabel, chatRegio
         && y >= top - reach && y <= bottom + reach);
     }
     const clear = () => element.removeAttribute('data-btw-near');
+    function dismissHint(event) {
+      if (event.key !== 'Escape') return;
+      const hint = element.querySelector('[role="tooltip"]');
+      if (hint && window.getComputedStyle(hint).visibility === 'visible' && canDismissExplorerSurface(event)) {
+        event.preventDefault();
+        setHintKey(null);
+      }
+    }
+    document.addEventListener('keydown', dismissHint);
     window.addEventListener('pointermove', update, { passive: true });
     document.documentElement.addEventListener('pointerleave', clear);
     window.addEventListener('blur', clear);
     return () => {
+      document.removeEventListener('keydown', dismissHint);
       window.removeEventListener('pointermove', update);
       document.documentElement.removeEventListener('pointerleave', clear);
       window.removeEventListener('blur', clear);
@@ -308,12 +327,18 @@ function ExploreNavigation({ graph, activeId, onNavigate, returnLabel, chatRegio
     const observer = typeof window.ResizeObserver === 'function' ? new window.ResizeObserver(() => updateViewport.current()) : null;
     observer?.observe(area);
     const wheel = (event) => {
-      if (event.ctrlKey) return;
+      const metrics = layout.current?.metrics;
+      if (event.ctrlKey || !metrics || (metrics.fitsX && metrics.fitsY)) return;
+      let { deltaX: x, deltaY: y } = event;
+      if (event.shiftKey || metrics.fitsY) {
+        if (Math.abs(y) > Math.abs(x)) x = y;
+        y = 0;
+      }
+      if ((!x || metrics.fitsX) && (!y || metrics.fitsY)) return;
       event.preventDefault();
-      const scale = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? area.clientHeight : 1;
-      const x = event.shiftKey ? event.deltaX || event.deltaY : event.deltaX;
-      const y = event.shiftKey ? 0 : event.deltaY;
-      scrollTo(area.scrollLeft + x * scale, area.scrollTop + y * scale);
+      const unit = event.deltaMode === 1 ? 16 : 1;
+      const page = event.deltaMode === 2;
+      scrollTo(area.scrollLeft + x * (page ? metrics.width : unit), area.scrollTop + y * (page ? metrics.height : unit));
     };
     // React wheel listeners are passive; handle native scrolling once so Shift
     // and vertical wheels share the same two-axis viewport without a double move.
@@ -332,10 +357,15 @@ function ExploreNavigation({ graph, activeId, onNavigate, returnLabel, chatRegio
   const activePath = new Set();
   for (let node = currentNode; node && !activePath.has(node); node = node.parent) activePath.add(node);
   const connected = nodes.filter((node) => node.parent);
-  const hintNode = nodes.find((node) => keyFor(node) === (hovered ?? focused));
+  const hintNode = nodes.find((node) => keyFor(node) === hintKey);
   const hintX = hintNode ? hintNode.x + view.padX - view.left : 0;
   const hintY = hintNode ? hintNode.y + view.padY - view.top : 0;
   const hintVisible = !dragging && hintNode && hintX >= 0 && hintX <= view.width && hintY >= 0 && hintY <= view.height;
+  const previewPath = new Set();
+  for (let node = hintVisible ? hintNode : null; node && !activePath.has(node); node = node.parent) previewPath.add(node);
+  const hintSource = hintNode?.parent?.card
+    ? (hintNode.card.relation === 'branch' ? '分支来自 ' : '来自 ') + exploreTitle(hintNode.parent.card) : '';
+  const pannable = view.width > 0 && (!view.fitsX || !view.fitsY);
 
   function moveFocus(event, node) {
     let target;
@@ -357,19 +387,22 @@ function ExploreNavigation({ graph, activeId, onNavigate, returnLabel, chatRegio
         || Math.abs(a.x - node.x) - Math.abs(b.x - node.x) || a.x - b.x)[0] ?? node;
     } else return;
     event.preventDefault();
-    setHovered(null);
+    setHintKey(keyFor(target));
     setTabKey(keyFor(target));
     buttons.current.get(keyFor(target))?.focus({ preventScroll: true });
     bringIntoView(target);
   }
 
   return h('nav', { ref: map, className: chatRegion ? 'dsh-btw-chat-map' : 'dsh-btw-map', 'aria-label': '探索卡片关系导航',
-    style: { '--btw-map-content-height': `${height + 48}px`, '--btw-map-content-width': `${fitWidth}px` } },
+    onPointerLeave: () => setHintKey((key) => key && !drag.current && buttons.current.get(focused)?.matches(':focus-visible') ? focused : null),
+    style: { '--btw-map-content-height': `${height + 48}px`, '--btw-map-content-width': `${fitWidth}px`,
+      '--btw-map-dot-size': `${2 * EXPLORE_DOT_RADIUS}px`, '--btw-map-home-size': `${2 * EXPLORE_HOME_RADIUS}px` } },
     h('div', { className: 'dsh-btw-map-viewport', ref: viewport, 'data-btw-dragging': dragging || undefined,
-      onScroll: readScroll,
+      'data-btw-pannable': pannable || undefined, onScroll: readScroll,
       onPointerDown: (event) => {
         if (drag.current || event.isPrimary === false || event.button !== 0) return;
         suppressClick.current = false;
+        if (!pannable) return;
         const capture = event.target.closest('.dsh-btw-map-node') ?? event.currentTarget;
         drag.current = { id: event.pointerId, x: event.clientX, y: event.clientY,
           left: event.currentTarget.scrollLeft, top: event.currentTarget.scrollTop, moved: false, capture };
@@ -377,14 +410,16 @@ function ExploreNavigation({ graph, activeId, onNavigate, returnLabel, chatRegio
       },
       onPointerMove: (event) => {
         const state = drag.current;
-        if (!state || state.id !== event.pointerId) return;
+        if (!state || state.id !== event.pointerId || !pannable) return;
         const dx = event.clientX - state.x;
         const dy = event.clientY - state.y;
-        if (!state.moved && Math.hypot(dx, dy) < 5) return;
-        state.moved = true;
+        if (!state.moved) {
+          if (Math.hypot(dx, dy) < 5) return;
+          state.moved = true;
+          setDragging(true);
+          setHintKey(null);
+        }
         event.preventDefault();
-        setDragging(true);
-        setHovered(null);
         scrollTo(state.left - dx, state.top - dy);
       },
       onPointerUp: finishDrag, onPointerCancel: finishDrag, onLostPointerCapture: finishDrag,
@@ -398,7 +433,8 @@ function ExploreNavigation({ graph, activeId, onNavigate, returnLabel, chatRegio
         h('div', { className: 'dsh-btw-map-graph', style: { width, height } },
           h('svg', { className: 'dsh-btw-map-lines', width, height, viewBox: `0 0 ${width} ${height}`, 'aria-hidden': true },
             connected.map((node) => h('path', { key: node.card.id, d: exploreEdge(node),
-              'data-btw-node-key': keyFor(node), 'data-btw-on-path': activePath.has(node) || undefined })),
+              'data-btw-node-key': keyFor(node), 'data-btw-relation': node.card.relation,
+              'data-btw-on-path': activePath.has(node) || undefined, 'data-btw-preview-path': previewPath.has(node) || undefined })),
           ),
           currentNode && h('span', { className: 'dsh-btw-map-current', 'aria-hidden': true,
             style: { transform: `translate(${currentNode.x}px, ${currentNode.y}px)` } }),
@@ -407,28 +443,34 @@ function ExploreNavigation({ graph, activeId, onNavigate, returnLabel, chatRegio
             const key = keyFor(node);
             return h('button', { key, type: 'button', className: 'dsh-btw-map-node', tabIndex: key === rovingKey ? 0 : -1,
               ref: (button) => { if (button) buttons.current.set(key, button); else buttons.current.delete(key); },
-              style: { left: node.x, top: node.y }, 'aria-label': `卡片节点 · ${name}`,
-              'aria-describedby': hintVisible && hintNode === node ? hintId : undefined,
+              style: { '--btw-x': node.x + 'px', '--btw-y': node.y + 'px' }, 'aria-label': `卡片节点 · ${name}`,
+              'aria-describedby': hintVisible && hintNode === node && hintSource ? hintId : undefined,
               'aria-current': node === currentNode ? 'page' : undefined,
               'data-btw-node-key': key, 'data-btw-depth': node.depth,
               'data-btw-relation': node.card?.relation ?? 'home', 'data-btw-on-path': activePath.has(node) || undefined,
-              onPointerEnter: (event) => { if (event.pointerType !== 'touch' && !drag.current?.moved) setHovered(key); },
-              onPointerLeave: () => setHovered(null),
-              onFocus: () => { setHovered(null); setFocused(key); setTabKey(key); if (!drag.current) bringIntoView(node); },
-              onBlur: () => setFocused(null),
+              'data-btw-preview-path': previewPath.has(node) || undefined,
+              onPointerEnter: (event) => { if (event.pointerType !== 'touch' && !drag.current?.moved) setHintKey(key); },
+              onFocus: () => { setHintKey(key); setFocused(key); setTabKey(key); if (!drag.current) bringIntoView(node); },
+              onBlur: () => { setFocused(null); setHintKey((current) => current === key ? null : current); },
               onKeyDown: (event) => moveFocus(event, node),
+              // A touch tap synthesizes mousedown after pointerup. Focusing here can
+              // scroll the button away before mouseup. The click below restores focus.
+              onMouseDown: (event) => { if (pannable && event.button === 0) event.preventDefault(); },
               onClick: (event) => {
                 event.currentTarget.focus({ preventScroll: true });
                 onNavigate(exploreTrail(node.card, byId), event.currentTarget);
               },
             }, h('span', { className: 'dsh-btw-map-halo', 'aria-hidden': true }),
-            h('span', { className: 'dsh-btw-map-dot', 'aria-hidden': true }));
+            h('span', { className: 'dsh-btw-map-dot', 'aria-hidden': true },
+              !node.card && h('svg', { viewBox: '0 0 16 16', width: 12, height: 12, fill: 'none', focusable: false },
+                h('path', { d: 'M3 3.5h10v7H7l-3.5 2v-2H3z', stroke: 'currentColor', strokeWidth: 1.4, strokeLinejoin: 'round' }))));
           }),
         ),
       ),
     ),
-    hintVisible && h('div', { id: hintId, role: 'tooltip', className: 'dsh-btw-map-hint', style: { '--btw-map-hint-y': `${hintY}px` } },
+    hintVisible && h('div', { role: 'tooltip', className: 'dsh-btw-map-hint', style: { '--btw-map-hint-y': `${hintY}px` } },
       h('span', { className: 'dsh-btw-map-hint-title' }, hintNode.card ? exploreTitle(hintNode.card) : returnLabel),
+      hintSource && h('span', { id: hintId, className: 'dsh-btw-map-hint-source' }, hintSource),
     ),
   );
 }

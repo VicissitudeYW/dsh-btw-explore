@@ -326,10 +326,7 @@ function ExplorePages({ sessionId, request, Markdown, renderNative, portal, owne
   React.useEffect(() => {
     if (!opened) return;
     function keydown(event) {
-      if (event.defaultPrevented || event.isComposing || event.key !== 'Escape') return;
-      // Host menus and attachment previews own Escape while they are open.
-      if (document.querySelector(':popover-open, dialog[open]')
-        || event.target?.closest?.('[role="menu"], [role="listbox"]')) return;
+      if (!canDismissExplorerSurface(event)) return;
       event.preventDefault();
       dismiss(pages.at(-1).key);
     }
