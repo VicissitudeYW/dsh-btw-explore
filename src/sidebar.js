@@ -31,15 +31,21 @@ function exploreSidebarOwnershipSignature(list) {
   }));
 }
 
-function markExploreSidebarRows(tree, projection) {
+function markExploreSidebarRows(tree, projection, workspaces) {
   const keys = new Set(projection.sessions.map(({ id }) => `session:${id}`));
   const marked = new Set();
-  const looseHeader = tree.querySelector('[data-row-key="workspace:"]');
-  const looseGroup = looseHeader?.parentElement;
-  const hideGroup = projection.hideUngrouped && looseGroup && looseGroup !== tree;
-  if (hideGroup) marked.add(looseGroup);
+  const hiddenWorkspaceKeys = new Set();
+  if (projection.hideUngrouped) hiddenWorkspaceKeys.add('workspace:');
+  for (const workspace of workspaces.items) {
+    if (workspace.sessionIds.length && workspace.sessionIds.every((id) => keys.has(`session:${id}`))) {
+      hiddenWorkspaceKeys.add(`workspace:${workspace.id}`);
+    }
+  }
+  for (const header of tree.querySelectorAll('[data-row-key^="workspace:"]')) {
+    if (hiddenWorkspaceKeys.has(header.dataset.rowKey)) marked.add(header);
+  }
   for (const row of tree.querySelectorAll('[data-row-key^="session:"]')) {
-    if (keys.has(row.dataset.rowKey) && !(hideGroup && looseGroup.contains(row))) marked.add(row);
+    if (keys.has(row.dataset.rowKey)) marked.add(row);
   }
   for (const element of marked) element.setAttribute(exploreSidebarSuppressed, '');
   return () => { for (const element of marked) element.removeAttribute(exploreSidebarSuppressed); };
@@ -128,7 +134,7 @@ function ExploreSidebarSection({ sessionList, workspaceList, openSession, Folder
       setViewKey(key);
       // Never suppress original rows before their replacement is mounted.
       if (active && nextTree === tree && key === viewKey && tree.querySelector(exploreSidebarGroup)) {
-        restore = markExploreSidebarRows(tree, projection);
+        restore = markExploreSidebarRows(tree, projection, workspaces);
       }
     };
     const observer = new MutationObserver((records) => {
@@ -152,7 +158,7 @@ function ExploreSidebarSection({ sessionList, workspaceList, openSession, Folder
         'aria-controls': groupId, onClick: () => setExpanded((open) => !open) },
       h('span', { className: 'dsh-btw-sidebar-group-icon', 'aria-hidden': true },
         FolderIcon && h(FolderIcon, { size: 16 }), ChevronIcon && h(ChevronIcon, { size: 16 })),
-      h('span', { id: `${groupId}-title`, className: 'dsh-btw-sidebar-title' }, '旁路问答')),
+      h('span', { id: `${groupId}-title`, className: 'dsh-btw-sidebar-title' }, '旁路分支')),
       h('div', { id: groupId, role: 'group', hidden: !expanded }, expanded && projection.sessions.map((session) => {
         const selected = (session.retainedBy?.mainView ?? 0) > 0;
         const title = session.title?.trim() || '未命名对话';
