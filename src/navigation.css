@@ -56,7 +56,7 @@ body:has(> .dsh-btw-overlay) .dsh-btw-chat-map { visibility: hidden; pointer-eve
 }
 .dsh-btw-map-viewport::-webkit-scrollbar { display: none; }
 .dsh-btw-map-viewport[data-btw-pannable] { overscroll-behavior: contain; touch-action: pinch-zoom; cursor: grab; }
-:is(.dsh-btw-map, .dsh-btw-chat-map):not(:hover, :has(.dsh-btw-map-node:focus-visible)) .dsh-btw-map-hint { visibility: hidden; }
+:is(.dsh-btw-map, .dsh-btw-chat-map):not(:hover, :has(.dsh-btw-map-node:focus-visible)) .dsh-btw-map-hint:not([data-btw-passive]) { visibility: hidden; }
 body:has(> .dsh-btw-overlay) .dsh-btw-chat-map .dsh-btw-map-hint { visibility: hidden; }
 .dsh-btw-map-viewport[data-btw-dragging] { cursor: grabbing; }
 .dsh-btw-map-stage { box-sizing: content-box; width: max-content; }
@@ -111,42 +111,6 @@ body:has(> .dsh-btw-overlay) .dsh-btw-chat-map .dsh-btw-map-hint { visibility: h
   transition: transform var(--btw-map-move);
 }
 .dsh-btw-map-node:hover, .dsh-btw-map-node:focus-visible { color: var(--btw-ink); background: transparent; outline: none; }
-.dsh-btw-map-node .dsh-btw-map-caption {
-  position: absolute;
-  top: calc(100% + 7px);
-  left: 50%;
-  z-index: 1;
-  box-sizing: border-box;
-  width: max-content;
-  max-width: min(180px, calc(var(--btw-map-width) - 8px), calc(100dvw - 40px));
-  padding: 5px 9px;
-  border: 1px solid color-mix(in srgb, var(--btw-map-path-ink) 22%, var(--btw-line));
-  border-radius: 8px;
-  color: var(--btw-map-path-ink);
-  background: var(--btw-raised);
-  box-shadow: 0 2px 5px rgb(14 15 21 / 8%), 0 5px 12px rgb(14 15 21 / 9%);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.35;
-  text-align: center;
-  overflow-wrap: anywhere;
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 2;
-  overflow: hidden;
-  opacity: 0;
-  visibility: hidden;
-  pointer-events: none;
-  transform: translate(-50%, -2px);
-  transition: opacity 150ms ease-out, transform 180ms var(--btw-map-ease), visibility 0s linear 180ms;
-}
-.dsh-btw-map-node[data-btw-relation="home"] .dsh-btw-map-caption { top: auto; bottom: calc(100% + 7px); }
-.dsh-btw-map-node[aria-current="page"]:not(:hover, :focus-visible) .dsh-btw-map-caption {
-  opacity: 1;
-  visibility: visible;
-  transform: translate(-50%, 0);
-  transition-delay: 0s;
-}
 .dsh-btw-map-node .dsh-btw-map-halo {
   box-sizing: border-box;
   position: absolute;
@@ -190,11 +154,6 @@ body:has(> .dsh-btw-overlay) .dsh-btw-chat-map .dsh-btw-map-hint { visibility: h
 @media (hover: hover) {
   .dsh-btw-map-node:hover .dsh-btw-map-dot { transform: scale(1.1); border-color: var(--btw-map-path-ink); }
 }
-.dsh-btw-map-node:hover .dsh-btw-map-caption,
-.dsh-btw-map-node:focus-visible .dsh-btw-map-caption {
-  opacity: 0;
-  visibility: hidden;
-}
 .dsh-btw-map-node:focus-visible .dsh-btw-map-halo { opacity: 1; transform: scale(1); }
 .dsh-btw-map:has(.dsh-btw-map-node[aria-current="page"]:focus-visible) .dsh-btw-map-current { opacity: 0; }
 .dsh-btw-map-node:active .dsh-btw-map-dot { transform: scale(.9); }
@@ -205,7 +164,7 @@ body:has(> .dsh-btw-overlay) .dsh-btw-chat-map .dsh-btw-map-hint { visibility: h
   right: calc(100% + 8px);
   top: 0;
   width: max-content;
-  max-width: min(250px, calc(100dvw - var(--btw-map-width) - 32px));
+  max-width: min(250px, var(--btw-map-hint-max-width, 250px), calc(100dvw - var(--btw-map-width) - 32px));
   box-sizing: border-box;
   padding: 7px 11px;
   border: 1px solid var(--btw-line);
@@ -214,10 +173,11 @@ body:has(> .dsh-btw-overlay) .dsh-btw-chat-map .dsh-btw-map-hint { visibility: h
   background: var(--btw-raised);
   box-shadow: 0 2px 5px rgb(14 15 21 / 8%), 0 7px 20px rgb(14 15 21 / 11%);
   pointer-events: auto;
-  transform: translateY(calc(var(--btw-map-hint-y) - 50%));
+  transform: translateY(clamp(8px, calc(var(--btw-map-hint-y) - 50%), calc(var(--btw-map-viewport-height) - 100% - 8px)));
   transition: transform 150ms var(--btw-map-ease);
   animation: dsh-btw-map-hint-in 120ms var(--btw-map-ease);
 }
+.dsh-btw-map-hint[data-btw-passive] { pointer-events: none; }
 .dsh-btw-map-hint::after {
   content: '';
   position: absolute;
@@ -238,7 +198,7 @@ body:has(> .dsh-btw-overlay) .dsh-btw-chat-map .dsh-btw-map-hint { visibility: h
   :is(.dsh-btw-map, .dsh-btw-chat-map), .dsh-btw-map-hint { animation: none; }
   .dsh-btw-map-hint { transition: none; }
   .dsh-btw-chat-map, .dsh-btw-map-viewport, .dsh-btw-map-current, .dsh-btw-map-node, .dsh-btw-map-lines path,
-  .dsh-btw-map-node .dsh-btw-map-caption, .dsh-btw-map-node .dsh-btw-map-dot,
+  .dsh-btw-map-node .dsh-btw-map-dot,
   .dsh-btw-map-node .dsh-btw-map-halo { transition: none; }
 }
 @media (forced-colors: active) {
